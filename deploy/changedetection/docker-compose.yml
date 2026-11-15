@@ -2,7 +2,7 @@
 # Watches careers pages that have no public ATS API (radar companies with ats "other"/"pageup")
 # and POSTs diffs to SeekHunter's /api/radar/webhook/changedetection. See sync_watches.py.
 #
-#   cd /opt/changedetection && docker compose up -d
+#   cd /work/changedetection && docker compose up -d   (vm100 projects live in /work, not ~)
 #   open http://192.168.4.106:5000 -> Settings -> API: copy the API key for sync_watches.py
 #
 # Bound to the LAN address only (no 0.0.0.0, no tunnel): this UI has no login by default.
