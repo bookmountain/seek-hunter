@@ -191,7 +191,7 @@ class AppSettings(BaseModel):
     # it_title_patterns AND the ad mentions fewer than off_topic_min_skills tech skills.
     details_retry_per_run: int = 15
     # Ads re-checked per crawl for "no longer available"/expired (polite: one request each).
-    closed_checks_per_run: int = 150
+    closed_checks_per_run: int = 80
     exclude_off_topic: bool = True
     off_topic_min_skills: int = 3
     it_title_patterns: list[str] = Field(

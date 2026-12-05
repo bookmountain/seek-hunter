@@ -40,7 +40,7 @@ const LIMIT_GROUPS: { title: string; items: Limit[] }[] = [
       { key: "max_insights_per_run", label: "SEEK applicant checks", help: "SEEK ads whose applicant numbers are re-read each run.", fallback: 250 },
       { key: "linkedin_insights_per_run", label: "LinkedIn applicant checks", help: "LinkedIn ads whose applicant count is re-read each run.", fallback: 100 },
       { key: "details_retry_per_run", label: "Detail retries", help: "Ads whose description failed to load, tried again each run.", fallback: 15 },
-      { key: "closed_checks_per_run", label: "Closed-ad checks", help: "Older ads re-opened to see if the board has taken them down.", fallback: 150 },
+      { key: "closed_checks_per_run", label: "Closed-ad checks", help: "Older ads re-opened to see if the board has taken them down.", fallback: 80 },
       { key: "market_details_per_city", label: "Market ads per city", help: "Ads read per city for the Insights market crawl.", fallback: 40 },
     ],
   },
