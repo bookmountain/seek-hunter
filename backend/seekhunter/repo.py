@@ -386,14 +386,12 @@ def jobs_to_check_open(session: Session, now: datetime, limit: int,
     return list(session.exec(stmt.limit(limit)).all())
 
 
-def close_unseen_jobs(session: Session, now: datetime, days: int,
-                      skip_sources: list[str]) -> dict[str, int]:
-    """Marks closed the jobs no search has returned for `days`, from sources whose ads can't be
-    re-checked one by one (Indeed via JobSpy, radar ATS feeds); `skip_sources` are the ones that
-    can. Returns `{source: closed}`."""
+def close_unseen_jobs(session: Session, now: datetime, days: int, sources: list[str]) -> dict[str, int]:
+    """Marks closed the `sources` jobs no search has returned for `days` — for boards whose ads
+    can't be re-checked one by one (Indeed via JobSpy, radar ATS feeds). Returns `{source: closed}`."""
     cutoff = now - timedelta(days=days)
     stmt = select(Job).where(
-        col(Job.closed_at).is_(None), col(Job.source).not_in(skip_sources),
+        col(Job.closed_at).is_(None), col(Job.source).in_(sources),
         or_(col(Job.last_seen_at) < cutoff,
             and_(col(Job.last_seen_at).is_(None), Job.first_seen_at < cutoff)))
     counts: dict[str, int] = {}

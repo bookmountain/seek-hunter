@@ -175,3 +175,14 @@ def test_check_closed_tries_the_longest_listed_ads_first(session):
     board = _Board(set())
     check_closed(session, {"jora": board}, limit=3)
     assert board.calls == ["old", "new", "recent"]
+
+
+def test_a_seek_only_pass_never_ages_out_jora_or_linkedin(session):
+    # Regression: the age-out once treated every source missing from the passed dict as uncheckable.
+    stale = _job(session, "j", source="jora", age_hours=24 * 30)
+    stale.last_seen_at = utcnow() - timedelta(days=20)
+    session.add(stale)
+    session.commit()
+    check_closed(session, {"seek": _Board(set())}, limit=5)
+    session.refresh(stale)
+    assert stale.closed_at is None

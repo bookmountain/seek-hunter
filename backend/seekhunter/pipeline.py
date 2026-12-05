@@ -303,6 +303,7 @@ def _collect(session: Session, sources: dict, settings) -> tuple[list[Job], dict
 # Indeed/radar ads can't be re-checked one by one, so they count as closed once no search has
 # returned them for this long (SEEK ads run 30 days; most are re-found daily while live).
 UNSEEN_CLOSE_DAYS = 14
+AGE_OUT_SOURCES = ["indeed", "radar"]
 
 
 def check_closed(
@@ -312,12 +313,11 @@ def check_closed(
     enabled: list[str] | None = None,
 ) -> dict[str, dict[str, int]]:
     """Re-check up to `limit` listed ads and mark the ones the board reports closed, then age out
-    ads from boards that can't be asked (no `is_closed`) once search hasn't returned them for
+    ads from boards that can't be asked (AGE_OUT_SOURCES) once search hasn't returned them for
     UNSEEN_CLOSE_DAYS. Returns `{source: {"checked": n, "closed": n}}`. A blocked source is skipped
     for the rest of the pass."""
     now = utcnow()
-    checkable = [n for n in sources if hasattr(sources[n], "is_closed")]
-    names = [n for n in checkable if enabled is None or n in enabled]
+    names = [n for n in sources if (enabled is None or n in enabled) and hasattr(sources[n], "is_closed")]
     counts = {n: {"checked": 0, "closed": 0} for n in names}
     blocked: set[str] = set()
     for job in repo.jobs_to_check_open(session, now, limit, sources=names):
@@ -338,7 +338,7 @@ def check_closed(
             counts[job.source]["closed"] += 1
         session.add(job)
         session.commit()
-    for name, n in repo.close_unseen_jobs(session, now, UNSEEN_CLOSE_DAYS, checkable).items():
+    for name, n in repo.close_unseen_jobs(session, now, UNSEEN_CLOSE_DAYS, AGE_OUT_SOURCES).items():
         counts.setdefault(name, {"checked": 0, "closed": 0})["closed"] += n
     return counts
 
