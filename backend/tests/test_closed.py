@@ -157,3 +157,21 @@ def test_sources_without_a_closed_check_age_out_when_missing_from_search(session
     assert recent.closed_at is None
     assert kept.closed_at is not None  # closed, but stays listed because it's saved
     assert jora_job.closed_at is None  # Jora can be asked directly; never aged out
+
+
+def test_check_closed_tries_the_longest_listed_ads_first(session):
+    # A SEEK ad listed 50 days ago is almost certainly expired; a never-checked 5-day-old one isn't.
+    old, new = _job(session, "old", age_hours=24 * 50), _job(session, "new", age_hours=24 * 5)
+    old.listed_at = utcnow() - timedelta(days=50)
+    old.open_checked_at = utcnow() - timedelta(days=20)
+    new.listed_at = utcnow() - timedelta(days=5)
+    recent = _job(session, "recent", age_hours=24 * 60)
+    recent.listed_at = utcnow() - timedelta(days=60)
+    recent.open_checked_at = utcnow() - timedelta(hours=6)  # just checked: goes last
+    for job in (old, new, recent):
+        job.last_seen_at = utcnow() - timedelta(days=4)
+        session.add(job)
+    session.commit()
+    board = _Board(set())
+    check_closed(session, {"jora": board}, limit=3)
+    assert board.calls == ["old", "new", "recent"]

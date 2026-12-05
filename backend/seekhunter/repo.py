@@ -372,15 +372,17 @@ def list_jobs(session: Session, view: str = "active", status: str | None = None,
 def jobs_to_check_open(session: Session, now: datetime, limit: int,
                        sources: list[str] | None = None) -> list[Job]:
     """Listed (not excluded/hidden/closed) jobs whose ad should be re-checked for closure: ones a
-    search hasn't returned for a day first, then the longest-unchecked. Ads seen for under 12h are
-    skipped (they're clearly live)."""
+    search hasn't returned for a day first; among those, ones not checked in the last 3 days, oldest
+    listing first (a SEEK ad runs 30 days, so a 50-day-old one is almost surely gone). Ads seen for
+    under 12h are skipped (they're clearly live)."""
     stmt = (select(Job).join(JobEvaluation, JobEvaluation.job_id == Job.id)
             .where(*_active_clause(), Job.first_seen_at <= now - timedelta(hours=12)))
     if sources is not None:
         stmt = stmt.where(col(Job.source).in_(sources))
     unseen = or_(col(Job.last_seen_at).is_(None), col(Job.last_seen_at) < now - timedelta(hours=24))
-    stmt = stmt.order_by(case((unseen, 0), else_=1), col(Job.open_checked_at).is_not(None),
-                         col(Job.open_checked_at), col(Job.first_seen_at))
+    checked_lately = col(Job.open_checked_at) >= now - timedelta(days=3)
+    stmt = stmt.order_by(case((unseen, 0), else_=1), case((checked_lately, 1), else_=0),
+                         func.coalesce(Job.listed_at, Job.first_seen_at), col(Job.open_checked_at))
     return list(session.exec(stmt.limit(limit)).all())
 
 
