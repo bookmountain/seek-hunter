@@ -138,3 +138,22 @@ def test_search_hit_bumps_last_seen(session):
                                                      company="Co x", location="Adelaide SA",
                                                      work_type="contract", url="x"))
     assert not is_new and again.last_seen_at is not None
+
+
+def test_sources_without_a_closed_check_age_out_when_missing_from_search(session):
+    gone = _job(session, "gone", source="indeed", age_hours=24 * 30)
+    recent = _job(session, "recent", source="indeed", age_hours=24 * 30)
+    kept = _job(session, "kept", status="saved", source="radar", age_hours=24 * 30)
+    jora_job = _job(session, "j", source="jora", age_hours=24 * 30)
+    for job, days in ((gone, 15), (recent, 3), (kept, 20), (jora_job, 20)):
+        job.last_seen_at = utcnow() - timedelta(days=days)
+        session.add(job)
+    session.commit()
+    counts = check_closed(session, {"indeed": object(), "radar": object(), "jora": _Board(set())}, limit=0)
+    assert counts["indeed"] == {"checked": 0, "closed": 1}
+    for job in (gone, recent, kept, jora_job):
+        session.refresh(job)
+    assert gone.closed_at is not None
+    assert recent.closed_at is None
+    assert kept.closed_at is not None  # closed, but stays listed because it's saved
+    assert jora_job.closed_at is None  # Jora can be asked directly; never aged out

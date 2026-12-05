@@ -552,6 +552,39 @@ def test_linkedin_insights_refresh_skipped_when_linkedin_blocked_this_run(sessio
     assert linkedin.insights_calls == 0
 
 
+def test_linkedin_insights_refresh_skipped_when_linkedin_was_rate_limited_this_run(session):
+    # A 429 that cleared after a backoff still means LinkedIn is throttling us: re-reading 100 job
+    # pages would burn the run's time budget on more backoffs.
+    seek = FakeSource("seek", [jd("seek", "1")])
+    linkedin = FakeSource("linkedin", [jd("linkedin", "a", title="Backend Dev", company="Other")])
+    run_crawl(session, {"seek": seek, "linkedin": linkedin}, FakeChain(), FakeNotifier(), PROFILE,
+             "https://sh")
+    for job in session.exec(select(Job)).all():
+        job.insights_checked_at = None
+        session.add(job)
+    session.commit()
+    linkedin.client.blocked_count = 3
+    run_crawl(session, {"seek": seek, "linkedin": linkedin}, FakeChain(), FakeNotifier(), PROFILE,
+             "https://sh")
+    assert linkedin.insights_calls == 0
+
+
+def test_closed_check_runs_before_the_insights_refresh(session):
+    order = []
+    seek = FakeSource("seek", [jd("seek", "1")])
+    seek.insights = lambda ext: order.append("insights") or {}
+    seek.is_closed = lambda job: order.append("closed") or False
+    run_crawl(session, {"seek": seek}, FakeChain(), FakeNotifier(), PROFILE, "https://sh")
+    job = session.exec(select(Job)).one()
+    job.first_seen_at = job.last_seen_at = _utcnow() - timedelta(days=2)
+    job.insights_checked_at = None
+    session.add(job)
+    session.commit()
+    seek.jobs = []
+    run_crawl(session, {"seek": seek}, FakeChain(), FakeNotifier(), PROFILE, "https://sh")
+    assert order and order[0] == "closed"
+
+
 def test_linkedin_disabled_is_skipped_entirely(session):
     settings = repo.load_settings(session)
     settings.linkedin_enabled = False

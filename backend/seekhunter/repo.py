@@ -1,7 +1,7 @@
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import case, func, or_
+from sqlalchemy import and_, case, func, or_
 from sqlmodel import Session, col, select
 
 from seekhunter.domain import (
@@ -382,6 +382,25 @@ def jobs_to_check_open(session: Session, now: datetime, limit: int,
     stmt = stmt.order_by(case((unseen, 0), else_=1), col(Job.open_checked_at).is_not(None),
                          col(Job.open_checked_at), col(Job.first_seen_at))
     return list(session.exec(stmt.limit(limit)).all())
+
+
+def close_unseen_jobs(session: Session, now: datetime, days: int,
+                      skip_sources: list[str]) -> dict[str, int]:
+    """Marks closed the jobs no search has returned for `days`, from sources whose ads can't be
+    re-checked one by one (Indeed via JobSpy, radar ATS feeds); `skip_sources` are the ones that
+    can. Returns `{source: closed}`."""
+    cutoff = now - timedelta(days=days)
+    stmt = select(Job).where(
+        col(Job.closed_at).is_(None), col(Job.source).not_in(skip_sources),
+        or_(col(Job.last_seen_at) < cutoff,
+            and_(col(Job.last_seen_at).is_(None), Job.first_seen_at < cutoff)))
+    counts: dict[str, int] = {}
+    for job in session.exec(stmt).all():
+        job.closed_at = now
+        session.add(job)
+        counts[job.source] = counts.get(job.source, 0) + 1
+    session.commit()
+    return counts
 
 
 def count_excluded_since(session: Session, since: datetime, cities: list[str] | None = None) -> int:

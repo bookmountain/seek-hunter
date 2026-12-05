@@ -300,16 +300,24 @@ def _collect(session: Session, sources: dict, settings) -> tuple[list[Job], dict
     return new_jobs, status
 
 
+# Indeed/radar ads can't be re-checked one by one, so they count as closed once no search has
+# returned them for this long (SEEK ads run 30 days; most are re-found daily while live).
+UNSEEN_CLOSE_DAYS = 14
+
+
 def check_closed(
     session: Session,
     sources: dict,
     limit: int,  # noqa: ANN001
     enabled: list[str] | None = None,
 ) -> dict[str, dict[str, int]]:
-    """Re-check up to `limit` listed ads and mark the ones the board reports closed. Returns
-    `{source: {"checked": n, "closed": n}}`. A blocked source is skipped for the rest of the pass."""
+    """Re-check up to `limit` listed ads and mark the ones the board reports closed, then age out
+    ads from boards that can't be asked (no `is_closed`) once search hasn't returned them for
+    UNSEEN_CLOSE_DAYS. Returns `{source: {"checked": n, "closed": n}}`. A blocked source is skipped
+    for the rest of the pass."""
     now = utcnow()
-    names = [n for n in sources if (enabled is None or n in enabled) and hasattr(sources[n], "is_closed")]
+    checkable = [n for n in sources if hasattr(sources[n], "is_closed")]
+    names = [n for n in checkable if enabled is None or n in enabled]
     counts = {n: {"checked": 0, "closed": 0} for n in names}
     blocked: set[str] = set()
     for job in repo.jobs_to_check_open(session, now, limit, sources=names):
@@ -330,6 +338,8 @@ def check_closed(
             counts[job.source]["closed"] += 1
         session.add(job)
         session.commit()
+    for name, n in repo.close_unseen_jobs(session, now, UNSEEN_CLOSE_DAYS, checkable).items():
+        counts.setdefault(name, {"checked": 0, "closed": 0})["closed"] += n
     return counts
 
 
@@ -434,7 +444,10 @@ def _refresh_insights(session: Session, sources: dict, status: dict, settings) -
     plans = []
     if sources.get("seek"):
         plans.append(("seek", _fast_insights_source(sources["seek"]), settings.max_insights_per_run))
-    linkedin_ok = (status.get("linkedin") or {}).get("status", "ok") == "ok"
+    # Any 429 during this run's LinkedIn search (even one a backoff cleared) means it's throttling
+    # us; re-reading its job pages would then spend the run's time limit on more backoffs.
+    li = status.get("linkedin") or {}
+    linkedin_ok = li.get("status", "ok") == "ok" and not li.get("blocked")
     if sources.get("linkedin") and settings.linkedin_enabled and linkedin_ok:
         plans.append(("linkedin", sources["linkedin"], settings.linkedin_insights_per_run))
     for name, source, limit in plans:
@@ -548,14 +561,18 @@ def run_crawl(
         recovered = [j for j in repo.unevaluated_jobs(session) if j.id not in seen_ids]
         run.llm_provider = _evaluate(session, new_jobs + recovered, profile, settings, llm)
 
+        # Before the slow LinkedIn steps below, so a throttled run still clears closed ads.
+        enabled = [n for n in sources if n != "linkedin" or settings.linkedin_enabled]
+        closed_sources = {**sources, **({"seek": _fast_insights_source(sources["seek"])}
+                                        if sources.get("seek") else {})}
+        for name, c in check_closed(session, closed_sources, settings.closed_checks_per_run, enabled).items():
+            if name in status:
+                status[name]["closed_checked"], status[name]["closed"] = c["checked"], c["closed"]
+
         if contact_lookup:
             _lookup_linkedin(session, new_jobs + recovered, contact_lookup, LINKEDIN_LOOKUP_CAP)
 
         _refresh_insights(session, sources, status, settings)
-        enabled = [n for n in sources if n != "linkedin" or settings.linkedin_enabled]
-        for name, c in check_closed(session, sources, settings.closed_checks_per_run, enabled).items():
-            if name in status:
-                status[name]["closed_checked"], status[name]["closed"] = c["checked"], c["closed"]
         # `status` is mutated in place above; an autoflush earlier in this transaction may already
         # have persisted its pre-mutation content and left the JSON attribute looking "unchanged"
         # (same dict object, so a plain re-assignment is a no-op to SQLAlchemy's dirty tracking).

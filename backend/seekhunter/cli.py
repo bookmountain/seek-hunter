@@ -250,11 +250,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             if args.command == "check-closed":
-                from seekhunter.pipeline import check_closed
+                from seekhunter.pipeline import _fast_insights_source, check_closed
                 from seekhunter.sources import build_sources
 
                 settings = repo.load_settings(session)
                 sources = build_sources()
+                if sources.get("seek"):
+                    sources["seek"] = _fast_insights_source(sources["seek"])
                 enabled = [n for n in sources if n != "linkedin" or settings.linkedin_enabled]
                 print(json.dumps(check_closed(session, sources, args.limit, enabled)))
                 return 0
